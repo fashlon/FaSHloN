@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hand Terrain</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f2efe9;--panel:#fff;--ink:#16213e;--pad:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0f14;--panel:#1b1f2a;--ink:#e8ecf5}}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:'Press Start 2P',monospace}
+body{padding-top:var(--pad);padding-bottom:env(safe-area-inset-bottom,0px);display:flex;flex-direction:column}
+#wrap{flex:1;display:grid;grid-template-columns:1fr 1fr;min-height:0;gap:2px}
+.pane{position:relative;overflow:hidden;background:#000;min-height:0}
+#cam{display:flex;align-items:center;justify-content:center;background:#8d857c}
+video,#ov{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#game{width:100%;height:100%;display:block}
+.tag{position:absolute;font-size:10px;padding:6px 8px;background:#e9eefc;color:#1b2a8a;border:2px solid #1b2a8a;z-index:3}
+#fps{top:8px;left:8px}#gems{top:8px;right:8px;background:#1b3a6b;color:#ffcf40;border-color:#0a1d3d}
+#state{bottom:12px;left:50%;transform:translateX(-50%);text-align:center;line-height:1.5;white-space:nowrap}
+#msg{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:16px;z-index:4;font-size:10px;line-height:1.7;color:#fff;background:rgba(0,0,0,.45)}
+button{font:inherit;font-size:11px;padding:12px 14px;background:#ffcf40;color:#222;border:3px solid #222;cursor:pointer}
+#help{font-size:8px;padding:8px;text-align:center;line-height:1.8;background:var(--panel)}
+#time{top:8px;left:50%;transform:translateX(-50%);background:#1b3a6b;color:#fff;border-color:#0a1d3d}
+#time.low{background:#b3121f;border-color:#5c0008}
+#cd{position:absolute;inset:0;z-index:6;display:none;align-items:center;justify-content:center;font-size:72px;color:#ffcf40;text-shadow:4px 4px 0 #0a1d3d;pointer-events:none}
+#gmsg{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:safe center;text-align:center;padding:44px 12px 12px;font-size:10px;line-height:1.7;color:#fff;background:rgba(8,14,40,.8);overflow:auto}
+#gmsg h2{font-size:14px;margin:0;color:#ffcf40}
+#gmsg input{font:inherit;font-size:12px;padding:10px;width:200px;max-width:90%;text-align:center;border:3px solid #222;background:#fff;color:#222}
+#lb{width:min(300px,92%);font-size:9px;text-align:left;margin:0;padding:0;list-style:none}
+#lb li{display:flex;justify-content:space-between;gap:8px;padding:3px 6px}
+#lb li.me{background:#ffcf40;color:#222}
+@media(max-width:700px){#wrap{grid-template-columns:1fr;grid-template-rows:38% 1fr}}
+</style></head><body>
+<div id="wrap">
+ <div class="pane" id="cam">
+  <video id="v" playsinline muted></video><canvas id="ov"></canvas>
+  <div class="tag" id="fps">FPS: --</div>
+  <div class="tag" id="state">move &amp; jump</div>
+  <div id="msg"><div>Control the character with your hand:<br>open hand = move, fist = jump</div><button id="start">ENABLE CAMERA</button><div id="err" style="font-size:8px;opacity:.85">or just play with WASD / arrows + SPACE</div></div>
+ </div>
+ <div class="pane"><canvas id="game"></canvas><div class="tag" id="gems">GEMS: 0</div><div class="tag" id="time">TIME: 60</div><div id="cd"></div>
+ <div id="gmsg"><h2 id="gt">GEM RUSH</h2><div id="gs">Collect as many gems as you can in 60 seconds!</div><input id="nm" maxlength="12" placeholder="YOUR NAME" autocomplete="off"><button id="go">START</button><div>LEADERBOARD</div><ul id="lb"></ul></div></div>
+</div>
+<div id="help">Open hand: move (your hand position when it first appears is the neutral spot; raise it or push it toward the camera = forward, lower it or pull it back = back, left / right = sideways; tap the camera panel or press C to reset the neutral spot) &middot; Fist: jump &middot; Keys: WASD + SPACE</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ---------- terrain ----------
+const N=72,WATER=3;
+function h2(x,y){const s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)}
+function vn(x,y){const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),w=yf*yf*(3-2*yf);
+ const a=h2(xi,yi),b=h2(xi+1,yi),c=h2(xi,yi+1),d=h2(xi+1,yi+1);return a+(b-a)*u+(c-a)*w+(a-b-c+d)*u*w}
+const H=[];
+for(let i=0;i<N;i++){H[i]=[];for(let j=0;j<N;j++){
+ let n=vn(i/18,j/18)*.6+vn(i/8,j/8)*.3+vn(i/3.5,j/3.5)*.1;
+ let t=Math.max(1,Math.floor(n*18)-2);H[i][j]=t}}
+const gh=(x,z)=>{const i=Math.floor(x),j=Math.floor(z);return(i<0||j<0||i>=N||j>=N)?99:H[i][j]};
+
+// ---------- scene ----------
+const cv=document.getElementById('game');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x2f8cff);scene.fog=new THREE.Fog(0x2f8cff,40,95);
+const cam=new THREE.PerspectiveCamera(60,1,.1,200);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8899aa,.85));
+const sun=new THREE.DirectionalLight(0xffffff,.8);sun.position.set(30,50,20);scene.add(sun);
+
+const cols=[0x3f9b4a,0x4fae55,0xc9a46a,0xe0c58c,0xb98a4e,0xd3b274,0x9a9a9a];
+function colFor(h,i,j){if(h<=WATER)return 0xd8c28e;if(h<=WATER+1)return 0xe3cd96;
+ if(h<=8)return((i+j)&1)?0x4aa64f:0x58b45a;
+ if(h<=12)return h%2?0xc9a46a:0xdcbc84;return h%2?0x9a9a9a:0xb5b5b5}
+const geo=new THREE.BoxGeometry(1,1,1);
+const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial(),N*N);
+const m=new THREE.Matrix4(),c=new THREE.Color();
+for(let i=0;i<N;i++)for(let j=0;j<N;j++){const h=H[i][j];
+ m.compose(new THREE.Vector3(i+.5,h/2,j+.5),new THREE.Quaternion(),new THREE.Vector3(1,h,1));
+ mesh.setMatrixAt(i*N+j,m);c.setHex(colFor(h,i,j));const v=.92+h2(i,j)*.12;c.multiplyScalar(v);mesh.setColorAt(i*N+j,c)}
+scene.add(mesh);
+const water=new THREE.Mesh(new THREE.BoxGeometry(N,.1,N),new THREE.MeshLambertMaterial({color:0x2aa1e8,transparent:true,opacity:.82}));
+water.position.set(N/2,WATER+.3,N/2);scene.add(water);
+
+// ---------- character ----------
+const P=new THREE.Group();
+const bx=(w,h,d,col,x,y,z)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:col}));b.position.set(x,y,z);P.add(b);return b};
+bx(.8,.9,.5,0x5fb89a,0,1.05,0);bx(.6,.55,.55,0xcfe8dc,0,1.78,0);bx(.14,.14,.05,0x222222,-.14,1.8,.29);bx(.14,.14,.05,0x222222,.14,1.8,.29);
+bx(.22,.7,.25,0x333a44,-.5,1.0,0);bx(.22,.7,.25,0x333a44,.5,1.0,0);bx(.25,.65,.3,0x333a44,-.2,.33,0);bx(.25,.65,.3,0x333a44,.2,.33,0);
+scene.add(P);
+const ring=new THREE.Mesh(new THREE.TorusGeometry(.7,.05,6,24),new THREE.MeshBasicMaterial({color:0x1b3fd8}));ring.rotation.x=Math.PI/2;scene.add(ring);
+let px=N/2,pz=N/2,py=0,vy=0,face=0;
+(function(){let best=1e9;for(let i=20;i<N-20;i++)for(let j=20;j<N-20;j++){if(H[i][j]>WATER+1&&H[i][j]<9){const d=Math.hypot(i-N/2,j-N/2);if(d<best){best=d;px=i+.5;pz=j+.5}}}py=gh(px,pz)})();
+
+// ---------- gems ----------
+const gems=[],gg=new THREE.OctahedronGeometry(.4),gm=new THREE.MeshLambertMaterial({color:0xd9a21b,emissive:0x553a00});
+for(let k=0;k<70;k++){const i=3+Math.floor(Math.random()*(N-6)),j=3+Math.floor(Math.random()*(N-6));
+ const g=new THREE.Mesh(gg,gm);g.position.set(i+.5,H[i][j]+1.3+Math.random()*3,j+.5);g.userData.b=g.position.y;g.userData.p=Math.random()*6;scene.add(g);gems.push(g)}
+let score=0;const gEl=document.getElementById('gems'),tEl=document.getElementById('time'),gmEl=document.getElementById('gmsg'),nmEl=document.getElementById('nm'),lbEl=document.getElementById('lb'),gtEl=document.getElementById('gt'),gsEl=document.getElementById('gs'),goEl=document.getElementById('go');
+const spawn={x:px,z:pz};const cdEl=document.getElementById('cd');let state='idle',cdEnd=0,tEnd=0,myName='',lastKey='',sh=[],db=null;
+try{nmEl.value=localStorage.getItem('gr_name')||''}catch(e){}
+function loadLocal(){try{return JSON.parse(localStorage.getItem('gr_board2')||'[]')}catch(e){return[]}}
+function refresh(){const loc=loadLocal();const all=sh.concat(loc.filter(r=>!sh.some(s=>s.k===r.k))).sort((a,b)=>b.score-a.score||a.t-b.t).slice(0,8);
+ lbEl.innerHTML='';if(!all.length){const li=document.createElement('li');li.textContent='no scores yet';lbEl.appendChild(li)}
+ all.forEach((r,i)=>{const li=document.createElement('li');if(r.k===lastKey)li.className='me';const a=document.createElement('span'),b=document.createElement('span');a.textContent=(i+1)+'. '+r.name;b.textContent=r.score;li.append(a,b);lbEl.appendChild(li)})}
+refresh();
+if(window.claude&&claude.use)claude.use('db').then(d=>{if(!d)return;db=d;d.collection('leaderboard').orderBy('score','desc').limit(20).onSnapshot(s=>{sh=s.docs.map(x=>x.data());refresh()},()=>{})}).catch(()=>{});
+function startGame(){myName=(nmEl.value.trim()||'PLAYER').slice(0,12);try{localStorage.setItem('gr_name',myName)}catch(e){}
+ gems.forEach(g=>g.visible=true);score=0;gEl.textContent='GEMS: 0';px=spawn.x;pz=spawn.z;py=gh(px,pz);vy=0;
+ state='count';cdEnd=performance.now()+3000;tEl.textContent='TIME: 60';tEl.classList.remove('low');gmEl.style.display='none'}
+function endGame(){state='over';tEl.textContent='TIME: 0';tEl.classList.add('low');
+ const rec={name:myName,score:score,t:Date.now(),k:Date.now().toString(36)+Math.random().toString(36).slice(2,6)};lastKey=rec.k;
+ const loc=loadLocal();loc.push(rec);try{localStorage.setItem('gr_board2',JSON.stringify(loc.slice(-30)))}catch(e){}
+ if(db)db.collection('leaderboard').add(rec).catch(()=>{});
+ refresh();gtEl.textContent='TIME UP!';gsEl.textContent=myName+' collected '+score+' gems';goEl.textContent='PLAY AGAIN';gmEl.style.display='flex'}
+goEl.onclick=startGame;nmEl.addEventListener('keydown',e=>{if(e.key==='Enter')startGame()});
+
+// ---------- input ----------
+const keys={};addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;keys[e.code]=1;if(e.code==='Space')e.preventDefault()});addEventListener('keyup',e=>keys[e.code]=0);
+const hand={on:false,mx:0,mz:0,fist:false,last:0,cal:null,recal:false};
+addEventListener('keydown',e=>{if(e.code==='KeyC')hand.recal=true});
+document.getElementById('cam').addEventListener('click',()=>{hand.recal=true});
+
+// ---------- loop ----------
+function resize(){const p=cv.parentElement;R.setSize(p.clientWidth,p.clientHeight,false);cam.aspect=p.clientWidth/p.clientHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+let last=performance.now(),fc=0,ft=0;const fpsEl=document.getElementById('fps'),stEl=document.getElementById('state');
+function tick(t){requestAnimationFrame(tick);const dt=Math.min(.05,(t-last)/1000);last=t;
+ if(state==='count'){const r=(cdEnd-t)/1000;if(r<=0){state='play';tEnd=t+60000;cdEl.textContent='GO!';cdEl.style.display='flex';setTimeout(()=>{if(state==='play')cdEl.style.display='none'},700)}else{cdEl.style.display='flex';const n=String(Math.ceil(r));if(cdEl.textContent!==n)cdEl.textContent=n}}
+ if(state==='play'){const tl=Math.max(0,(tEnd-t)/1000);tEl.textContent='TIME: '+Math.ceil(tl);tEl.classList.toggle('low',tl<=10);if(tl<=0)endGame()}
+ fc++;ft+=dt;if(ft>.5){fpsEl.textContent='FPS: '+Math.round(fc/ft);fc=0;ft=0}
+ if(hand.on&&t-hand.last>600)hand.on=false;
+ let mx=0,mz=0,jump=false;
+ if(hand.on){mx=hand.mx;mz=hand.mz;jump=hand.fist}
+ else{mx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);mz=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);jump=!!keys.Space}
+ if(state!=='play'){mx=0;mz=0;jump=false}
+ const L=Math.hypot(mx,mz);if(L>1){mx/=L;mz/=L}
+ const inW=py<WATER+.2,sp=(inW?3:6)*dt;
+ if(L>.05){const nx=px+mx*sp,nz=pz+mz*sp;
+  if(gh(nx,pz)<=py+1.05)px=nx;if(gh(px,nz)<=py+1.05)pz=nz;face=Math.atan2(mx,mz)}
+ const g=gh(px,pz);
+ if(jump&&py<=g+.01){vy=9}
+ vy-=26*dt;py+=vy*dt;if(py<g){py=g;vy=0}
+ P.position.set(px,py,pz);P.rotation.y+=(((face-P.rotation.y+Math.PI*3)%(Math.PI*2))-Math.PI)*Math.min(1,dt*12);
+ ring.position.set(px,g+.06,pz);
+ for(const q of gems){if(!q.visible)continue;q.rotation.y+=dt*2;q.position.y=q.userData.b+Math.sin(t/400+q.userData.p)*.2;
+  if(state==='play'&&Math.hypot(q.position.x-px,q.position.z-pz)<1&&Math.abs(q.position.y-(py+1))<1.6){q.visible=false;score++;gEl.textContent='GEMS: '+score}}
+ const target=new THREE.Vector3(px,py+11,pz+13);cam.position.lerp(target,Math.min(1,dt*4));cam.lookAt(px,py+1,pz-1);
+ R.render(scene,cam)}
+requestAnimationFrame(tick);
+
+// ---------- hand tracking ----------
+const vid=document.getElementById('v'),ov=document.getElementById('ov'),ctx=ov.getContext('2d'),err=document.getElementById('err');
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const d3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function onResults(r){
+ ov.width=vid.videoWidth||640;ov.height=vid.videoHeight||480;ctx.clearRect(0,0,ov.width,ov.height);
+ const lm=r.multiHandLandmarks&&r.multiHandLandmarks[0];
+ if(!lm){hand.on=false;stEl.textContent='show your hand';return}
+ // fist: fingertips closer to wrist than their knuckles
+ let curled=0;[[8,6],[12,10],[16,14],[20,18]].forEach(([tip,pip])=>{if(d3(lm[tip],lm[0])<d3(lm[pip],lm[0])*1.0)curled++});
+ const fist=curled>=3;
+ // palm base (wrist + knuckles) stays put when the fist closes, so jumping does not shove you forward/back
+ const bx_=(lm[0].x+lm[5].x+lm[17].x)/3,by_=(lm[0].y+lm[5].y+lm[17].y)/3;
+ const rx=1-bx_,ry=by_,rs=d3(lm[5],lm[17]);const kk=hand.on&&hand.sm?.3:1;hand.sm=hand.sm?{x:hand.sm.x+(rx-hand.sm.x)*kk,y:hand.sm.y+(ry-hand.sm.y)*kk,s:hand.sm.s+(rs-hand.sm.s)*kk}:{x:rx,y:ry,s:rs};const cx=hand.sm.x,cy=hand.sm.y;
+ if(hand.recal||!hand.cal||!hand.on){hand.cal={x:cx,y:cy,s:hand.sm.s};hand.recal=false}
+ const dz=.06;const ax=cx-hand.cal.x,ay=cy-hand.cal.y,as=hand.sm.s/hand.cal.s-1;
+ hand.on=true;hand.last=performance.now();hand.fist=fist;
+ hand.mx=Math.abs(ax)<dz?0:Math.sign(ax)*Math.min(1,(Math.abs(ax)-dz)/.16);
+ const zy=Math.abs(ay)<dz?0:Math.sign(ay)*Math.min(1,(Math.abs(ay)-dz)/.13),zd=Math.abs(as)<.15?0:-Math.sign(as)*Math.min(1,(Math.abs(as)-.15)/.3);hand.mz=Math.abs(zy)>=Math.abs(zd)?zy:zd;
+ stEl.innerHTML='move &amp; jump'+(hand.mz<0?'<br>&uarr; FORWARD':hand.mz>0?'<br>&darr; BACK':'')+(fist?'<br>JUMP!':'');
+ ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;
+ CONN.forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(lm[a].x*ov.width,lm[a].y*ov.height);ctx.lineTo(lm[b].x*ov.width,lm[b].y*ov.height);ctx.stroke()});
+ {const nx=(1-hand.cal.x)*ov.width,ny=hand.cal.y*ov.height,w=dz*ov.width,h=dz*ov.height;ctx.strokeStyle='rgba(255,230,80,.95)';ctx.lineWidth=2;ctx.strokeRect(nx-w,ny-h,2*w,2*h);ctx.beginPath();ctx.moveTo(nx-w*2,ny);ctx.lineTo(nx+w*2,ny);ctx.moveTo(nx,ny-h*2);ctx.lineTo(nx,ny+h*2);ctx.stroke()}
+ ctx.fillStyle=fist?'#e11d2e':'#1d2fe1';lm.forEach(p=>{ctx.beginPath();ctx.arc(p.x*ov.width,p.y*ov.height,4,0,7);ctx.fill()});
+}
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
+document.getElementById('start').onclick=async()=>{
+ const b=document.getElementById('start');b.disabled=true;b.textContent='LOADING...';
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480}});
+  vid.srcObject=stream;await vid.play();
+  await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js');
+  const hands=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});
+  hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
+  hands.onResults(onResults);
+  await hands.initialize();
+  document.getElementById('msg').style.display='none';
+  let busy=false;(async function loop(){if(!busy&&vid.readyState>=2){busy=true;try{await hands.send({image:vid})}catch(e){}busy=false}requestAnimationFrame(loop)})();
+ }catch(e){
+  b.disabled=false;b.textContent='TRY AGAIN';
+  err.textContent='Camera or hand model could not load ('+(e&&e.name?e.name:'error')+'). Keyboard still works: WASD + SPACE. If this is a hosted preview, save the file and open it locally.';
+ }};
+</script>
+</body></html>
