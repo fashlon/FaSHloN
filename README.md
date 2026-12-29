@@ -6,4 +6,6 @@
 
  cuddlebunny 🐰
 
-give me cute adopt me pets guys i will draw cute (baby/spicy/18/jake) for u. #smart
+ME AND PAPA i drew
+
+<img width="548" height="350" alt="le papa" src="https://github.com/user-attachments/assets/108671be-5996-4fd0-a663-67c63e0a5c31" />
